@@ -84,12 +84,17 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     
     -- Calculate travel time
     local travelTime = 0
-    if spellData.speed and spellData.speed > 0 and spellData.speed < math.huge then
+    if spellData.speed and spellData.speed > 50 and spellData.speed < math.huge then
         travelTime = distance / spellData.speed
     end
     
     -- Total delay = cast delay + travel time
     local totalDelay = (spellData.delay or 0) + travelTime
+    
+    -- Ensure minimum delay to avoid division by zero
+    if totalDelay < 0.01 then
+        totalDelay = 0.01
+    end
     
     -- Predict future position
     local predictedPos = CalculateFuturePosition(target, totalDelay)
@@ -118,6 +123,11 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
         
         -- Calculate how much the target can move during the delay
         local maxMovement = moveSpeed * totalDelay
+        
+        -- Prevent division by zero
+        if maxMovement < 1 then
+            maxMovement = 1
+        end
         
         -- Compare movement potential vs spell width
         local accuracyRatio = effectiveWidth / maxMovement

@@ -110,12 +110,17 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     
     -- Calculate travel time
     local travelTime = 0
-    if spellData.speed and spellData.speed > 0 and spellData.speed < math.huge then
+    if spellData.speed and spellData.speed > 50 and spellData.speed < math.huge then
         travelTime = distance / spellData.speed
     end
     
     -- Total delay = cast delay + travel time
     local totalDelay = (spellData.delay or 0) + travelTime
+    
+    -- Ensure minimum delay to avoid division by zero
+    if totalDelay < 0.01 then
+        totalDelay = 0.01
+    end
     
     -- Predict future position
     local predictedPos = CalculateFuturePosition(target, totalDelay)
@@ -140,6 +145,12 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
         end
         
         local maxMovement = moveSpeed * totalDelay
+        
+        -- Prevent division by zero
+        if maxMovement < 1 then
+            maxMovement = 1
+        end
+        
         local accuracyRatio = effectiveWidth / maxMovement
         
         if accuracyRatio >= PREDICTION_ACCURACY.EXTREME then
@@ -367,6 +378,11 @@ function JinxModule.CastE(data, target)
 end
 
 function JinxModule.OnTick(data)
+    -- Check if menu is properly initialized
+    if not menu or not menu["prediction"] or not menu["prediction"]["mode"] then
+        return
+    end
+    
     local predMode = menu["prediction"]["mode"].index == 1 and "standard" or "advanced"
     
     if bit.band(Orbwalker.activeMode, OrbwalkerMode.Combo) ~= 0 then
@@ -554,6 +570,11 @@ function EzrealModule.CastW(data, target, usePrediction)
 end
 
 function EzrealModule.OnTick(data)
+    -- Check if menu is properly initialized
+    if not menu or not menu["prediction"] or not menu["prediction"]["mode"] then
+        return
+    end
+    
     local predMode = menu["prediction"]["mode"].index == 1 and "standard" or "advanced"
     
     if bit.band(Orbwalker.activeMode, OrbwalkerMode.Combo) ~= 0 then
