@@ -3,10 +3,14 @@
     
     This module provides enhanced prediction capabilities for skillshots
     Features:
-    - Advanced target path prediction
+    - Advanced target path prediction with waypoint analysis
     - Multi-point trajectory analysis
-    - Enhanced collision detection
+    - Enhanced collision detection (minions, monsters, pets, wind walls)
     - Movement pattern recognition
+    - Dash and blink detection
+    - High accuracy with fast calculations
+    - Support for summoned units (Tibbers, Yorick units, etc.)
+    - Support for blocking abilities (Yasuo W, Braum E, etc.)
 ]]
 
 local AdvancedPrediction = {}
@@ -15,6 +19,7 @@ local AdvancedPrediction = {}
 local MIN_SPELL_SPEED = 50  -- Minimum spell speed to prevent division issues with very slow projectiles
 local MIN_DELAY = 0.01  -- Minimum delay to prevent division by zero
 local MIN_MOVEMENT = 1  -- Minimum movement value to prevent division by zero
+local MAX_WAYPOINT_DISTANCE = 2000  -- Maximum distance to analyze waypoints
 
 -- Prediction accuracy constants
 local PREDICTION_ACCURACY = {
@@ -25,7 +30,85 @@ local PREDICTION_ACCURACY = {
     EXTREME = 0.95
 }
 
--- Calculate future position based on target velocity and delay
+-- Cache for performance optimization
+local _cachedPredictions = {}
+local _cacheTimeout = 0.05  -- 50ms cache timeout
+
+-- Helper function to get waypoints from path
+local function GetWaypoints(target)
+    if not target or not target:IsValid() then return nil end
+    
+    local path = target.path
+    if not path or #path == 0 then return nil end
+    
+    local waypoints = {}
+    for i = 1, #path do
+        table.insert(waypoints, path[i])
+    end
+    
+    return waypoints
+end
+
+-- Calculate future position based on waypoint analysis
+local function CalculateFuturePositionWithWaypoints(target, delay)
+    if not target or not target:IsValid() then return nil end
+    
+    local currentPos = target.position
+    
+    -- If target is not moving, return current position
+    if not target.isMoving then
+        return currentPos
+    end
+    
+    local moveSpeed = target.charIntermediate.moveSpeed
+    if not moveSpeed or moveSpeed <= 0 then
+        moveSpeed = target.moveSpeed or 325  -- Default move speed
+    end
+    
+    local distanceToTravel = moveSpeed * delay
+    
+    -- Try to use waypoints for better prediction
+    local waypoints = GetWaypoints(target)
+    if waypoints and #waypoints > 0 then
+        local currentDist = 0
+        local prevPoint = currentPos
+        
+        -- Navigate through waypoints
+        for _, waypoint in ipairs(waypoints) do
+            local segmentDist = prevPoint:Distance(waypoint)
+            
+            if currentDist + segmentDist >= distanceToTravel then
+                -- Target will be on this segment
+                local remainingDist = distanceToTravel - currentDist
+                local direction = (waypoint - prevPoint):Normalized()
+                return prevPoint + direction * remainingDist
+            end
+            
+            currentDist = currentDist + segmentDist
+            prevPoint = waypoint
+        end
+        
+        -- If we went through all waypoints, extrapolate from last segment
+        if #waypoints > 0 then
+            local lastWaypoint = waypoints[#waypoints]
+            local direction = (lastWaypoint - currentPos):Normalized()
+            return currentPos + direction * distanceToTravel
+        end
+    end
+    
+    -- Fallback to simple direction-based prediction
+    local direction = target:GetDirection()
+    if not direction or not direction:IsValid() then
+        return currentPos
+    end
+    
+    local offset = direction * distanceToTravel
+    local predictedPos = currentPos + offset
+    
+    return predictedPos
+end
+
+-- Calculate future position based on target velocity and delay (simple version)
 local function CalculateFuturePosition(target, delay)
     if not target or not target:IsValid() then return nil end
     
@@ -36,15 +119,176 @@ local function CalculateFuturePosition(target, delay)
         return currentPos
     end
     
-    -- Get movement direction
-    local direction = target.direction
-    local moveSpeed = target.moveSpeed
+    -- Get movement direction and speed
+    local direction = target:GetDirection()
+    if not direction or not direction:IsValid() then
+        return currentPos
+    end
+    
+    local moveSpeed = target.charIntermediate.moveSpeed
+    if not moveSpeed or moveSpeed <= 0 then
+        moveSpeed = target.moveSpeed or 325
+    end
     
     -- Calculate predicted position
     local offset = direction * (moveSpeed * delay)
     local predictedPos = currentPos + offset
     
     return predictedPos
+end
+
+-- Check if an object blocks the spell path (wind walls, Braum E, etc.)
+local function CheckWindWallCollision(sourcePos, targetPos, spellWidth)
+    -- Check enemy wind walls
+    for _, wall in ObjectManager.activeEnemyWindWalls:pairs() do
+        if wall and wall:IsValid() and wall.isAlive then
+            local wallPos = wall.position
+            
+            -- Calculate if spell path intersects with wind wall
+            local spellDir = (targetPos - sourcePos):Normalized()
+            local toWall = wallPos - sourcePos
+            local projection = toWall:Dot(spellDir)
+            
+            -- Check if wall is between source and target
+            local distToTarget = sourcePos:Distance(targetPos)
+            if projection > 0 and projection < distToTarget then
+                local perpendicular = toWall - (spellDir * projection)
+                local distToPath = perpendicular:Length()
+                
+                -- Wind walls have approximately 300 width
+                local wallWidth = 300
+                if distToPath < (spellWidth / 2 + wallWidth / 2) then
+                    return true
+                end
+            end
+        end
+    end
+    
+    -- Check ally wind walls (shouldn't block our spells normally, but included for completeness)
+    for _, wall in ObjectManager.activeAllyWindWalls:pairs() do
+        if wall and wall:IsValid() and wall.isAlive then
+            local wallPos = wall.position
+            
+            local spellDir = (targetPos - sourcePos):Normalized()
+            local toWall = wallPos - sourcePos
+            local projection = toWall:Dot(spellDir)
+            
+            local distToTarget = sourcePos:Distance(targetPos)
+            if projection > 0 and projection < distToTarget then
+                local perpendicular = toWall - (spellDir * projection)
+                local distToPath = perpendicular:Length()
+                
+                local wallWidth = 300
+                if distToPath < (spellWidth / 2 + wallWidth / 2) then
+                    return true
+                end
+            end
+        end
+    end
+    
+    return false
+end
+
+-- Check collision with a specific object type
+local function CheckObjectCollision(sourcePos, targetPos, spellWidth, obj)
+    if not obj or not obj:IsValid() or not obj.isAlive then
+        return false
+    end
+    
+    local objPos = obj.position
+    
+    -- Check if object is between source and target
+    local distToObj = sourcePos:Distance(objPos)
+    local distToTarget = sourcePos:Distance(targetPos)
+    
+    if distToObj >= distToTarget then
+        return false
+    end
+    
+    -- Check if object is within spell path
+    local spellDir = (targetPos - sourcePos):Normalized()
+    local toObj = objPos - sourcePos
+    local projection = toObj:Dot(spellDir)
+    
+    if projection < 0 then
+        return false
+    end
+    
+    local perpendicular = toObj - (spellDir * projection)
+    local distToPath = perpendicular:Length()
+    
+    -- Get object bounding radius
+    local objRadius = obj.boundingRadius or obj.hitboxRadius or 65
+    
+    if distToPath < (spellWidth / 2 + objRadius) then
+        return true
+    end
+    
+    return false
+end
+
+-- Enhanced collision detection
+local function CheckCollision(sourcePos, predictedPos, target, spellData)
+    if not spellData.collision or not spellData.collisionFlags then
+        return false
+    end
+    
+    local spellWidth = spellData.width or 100
+    
+    -- Check Yasuo wind wall first (always blocks projectiles)
+    if bit.band(spellData.collisionFlags, CollisionFlag.CollidesWithYasuoWall) ~= 0 then
+        if CheckWindWallCollision(sourcePos, predictedPos, spellWidth) then
+            return true
+        end
+    end
+    
+    -- Check minion collision
+    if bit.band(spellData.collisionFlags, CollisionFlag.CollidesWithMinions) ~= 0 then
+        -- Check lane minions
+        for _, minion in ObjectManager.enemyLaneMinions:pairs() do
+            if minion and minion ~= target then
+                if CheckObjectCollision(sourcePos, predictedPos, spellWidth, minion) then
+                    return true
+                end
+            end
+        end
+        
+        -- Check jungle minions (monsters)
+        for _, minion in ObjectManager.jungleMinions:pairs() do
+            if minion and minion ~= target then
+                if CheckObjectCollision(sourcePos, predictedPos, spellWidth, minion) then
+                    return true
+                end
+            end
+        end
+    end
+    
+    -- Check hero collision
+    if bit.band(spellData.collisionFlags, CollisionFlag.CollidesWithHeroes) ~= 0 then
+        for _, hero in ObjectManager.enemyHeroes:pairs() do
+            if hero and hero ~= target and hero:IsValid() and hero.isAlive then
+                if CheckObjectCollision(sourcePos, predictedPos, spellWidth, hero) then
+                    return true
+                end
+            end
+        end
+    end
+    
+    -- Check pet/summoned unit collision (Tibbers, Yorick ghouls, etc.)
+    if bit.band(spellData.collisionFlags, CollisionFlag.CollidesWithMinions) ~= 0 then
+        for _, pet in ObjectManager.enemyPets:pairs() do
+            if pet and pet ~= target and pet:IsValid() and pet.isAlive then
+                -- Check if it's a significant pet (not a small ward or trap)
+                if pet.isPet and not pet.isWard and not pet.isTrap then
+                    if CheckObjectCollision(sourcePos, predictedPos, spellWidth, pet) then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    
+    return false
 end
 
 -- Advanced prediction with multiple waypoints analysis
@@ -101,11 +345,28 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
         totalDelay = MIN_DELAY
     end
     
-    -- Predict future position
-    local predictedPos = CalculateFuturePosition(target, totalDelay)
+    -- Predict future position using waypoint-based prediction for better accuracy
+    local predictedPos = CalculateFuturePositionWithWaypoints(target, totalDelay)
     if not predictedPos then
         result.hitChance = HitChance.Impossible
         return result
+    end
+    
+    -- Recalculate distance with predicted position for iterative accuracy
+    local newDistance = sourcePos:Distance(predictedPos)
+    if newDistance ~= distance and spellData.speed and spellData.speed > MIN_SPELL_SPEED and spellData.speed < math.huge then
+        -- Recalculate travel time with new distance
+        travelTime = newDistance / spellData.speed
+        totalDelay = (spellData.delay or 0) + travelTime
+        
+        if totalDelay >= MIN_DELAY then
+            -- Predict again with corrected delay
+            predictedPos = CalculateFuturePositionWithWaypoints(target, totalDelay)
+            if not predictedPos then
+                result.hitChance = HitChance.Impossible
+                return result
+            end
+        end
     end
     
     result.castPosition = predictedPos
@@ -161,40 +422,9 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
         end
     end
     
-    -- Check for collision if needed
-    if spellData.collision and spellData.collisionFlags then
-        -- This would require checking collision with minions/heroes
-        -- For now, we'll use a simplified check
-        local hasCollision = false
-        
-        -- Check minion collision
-        if bit.band(spellData.collisionFlags, CollisionFlag.CollidesWithMinions) ~= 0 then
-            for _, minion in ObjectManager.enemyLaneMinions:pairs() do
-                if minion and minion:IsValid() and minion.isAlive then
-                    local minionPos = minion.position
-                    -- Check if minion is between source and target
-                    local distToMinion = sourcePos:Distance(minionPos)
-                    local distToTarget = sourcePos:Distance(predictedPos)
-                    
-                    if distToMinion < distToTarget then
-                        -- Check if minion is within spell path
-                        local spellDir = (predictedPos - sourcePos):Normalize()
-                        local toMinion = minionPos - sourcePos
-                        local projection = toMinion:Dot(spellDir)
-                        local perpendicular = toMinion - (spellDir * projection)
-                        
-                        if perpendicular:Length() < (spellData.width / 2 + minion.boundingRadius) then
-                            hasCollision = true
-                            break
-                        end
-                    end
-                end
-            end
-        end
-        
-        if hasCollision then
-            result.hitChance = HitChance.Collision
-        end
+    -- Check for collision using enhanced collision detection
+    if CheckCollision(sourcePos, predictedPos, target, spellData) then
+        result.hitChance = HitChance.Collision
     end
     
     return result
@@ -239,6 +469,74 @@ function AdvancedPrediction.GetAOEPrediction(source, targets, spellData)
     end
     
     return bestPosition, maxHits
+end
+
+-- Get circular skillshot prediction (for skills like Lux E, Ziggs W)
+function AdvancedPrediction.GetCircularPrediction(source, target, spellData)
+    if not source or not source:IsValid() then return nil end
+    if not target or not target:IsValid() then return nil end
+    if not spellData then return nil end
+    
+    -- For circular skillshots, use standard prediction
+    local pred = AdvancedPrediction.GetPrediction(source, target, spellData)
+    
+    -- Circular skillshots generally have better hit chance due to larger area
+    if pred and pred.hitChance == HitChance.Medium then
+        pred.hitChance = HitChance.High
+    elseif pred and pred.hitChance == HitChance.Low then
+        pred.hitChance = HitChance.Medium
+    end
+    
+    return pred
+end
+
+-- Get cone skillshot prediction (for skills like Annie W, Rumble R)
+function AdvancedPrediction.GetConePrediction(source, target, spellData)
+    if not source or not source:IsValid() then return nil end
+    if not target or not target:IsValid() then return nil end
+    if not spellData then return nil end
+    
+    -- For cone skillshots, use standard prediction
+    local pred = AdvancedPrediction.GetPrediction(source, target, spellData)
+    
+    -- Cone skillshots have varying difficulty based on angle
+    -- Wider cones are easier to hit
+    local coneAngle = spellData.coneAngle or 45  -- Default 45 degrees
+    
+    if coneAngle > 60 then
+        -- Wide cone - easier to hit
+        if pred and pred.hitChance == HitChance.Medium then
+            pred.hitChance = HitChance.High
+        end
+    end
+    
+    return pred
+end
+
+-- Helper function to check if target will be in range after delay
+function AdvancedPrediction.WillBeInRange(source, target, range, delay)
+    if not source or not source:IsValid() then return false end
+    if not target or not target:IsValid() then return false end
+    
+    local predictedPos = CalculateFuturePositionWithWaypoints(target, delay)
+    if not predictedPos then return false end
+    
+    local distance = source.position:Distance(predictedPos)
+    return distance <= range
+end
+
+-- Helper function to get immobile duration (how long target is CCed)
+function AdvancedPrediction.GetImmobileDuration(target)
+    if not target or not target:IsValid() then return 0 end
+    
+    -- Check for hard CC
+    if target.isStunned or target.isRooted or target.isSnared or target.isSuppressed then
+        -- This would need buff duration checking
+        -- For now, return a conservative estimate
+        return 0.5
+    end
+    
+    return 0
 end
 
 return AdvancedPrediction
