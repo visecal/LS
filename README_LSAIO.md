@@ -97,9 +97,8 @@ When the script loads, it displays:
 ## Installation
 
 1. Make sure you have the LegendsEN SDK installed
-2. Copy both files to your SDK scripts folder:
-   - `LSAIO.lua` (main script)
-   - `AdvancedPrediction.lua` (prediction module)
+2. Copy `LSAIO.lua` to your SDK scripts folder
+   - Note: `AdvancedPrediction.lua` is optional (functionality is already included in LSAIO.lua)
 3. Load the script in-game when playing a supported champion
 
 ## Usage

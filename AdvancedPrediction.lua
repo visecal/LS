@@ -11,6 +11,11 @@
 
 local AdvancedPrediction = {}
 
+-- Prediction safety constants
+local MIN_SPELL_SPEED = 50  -- Minimum spell speed to prevent division issues with very slow projectiles
+local MIN_DELAY = 0.01  -- Minimum delay to prevent division by zero
+local MIN_MOVEMENT = 1  -- Minimum movement value to prevent division by zero
+
 -- Prediction accuracy constants
 local PREDICTION_ACCURACY = {
     LOW = 0.5,
@@ -84,7 +89,7 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     
     -- Calculate travel time
     local travelTime = 0
-    if spellData.speed and spellData.speed > 50 and spellData.speed < math.huge then
+    if spellData.speed and spellData.speed > MIN_SPELL_SPEED and spellData.speed < math.huge then
         travelTime = distance / spellData.speed
     end
     
@@ -92,8 +97,8 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     local totalDelay = (spellData.delay or 0) + travelTime
     
     -- Ensure minimum delay to avoid division by zero
-    if totalDelay < 0.01 then
-        totalDelay = 0.01
+    if totalDelay < MIN_DELAY then
+        totalDelay = MIN_DELAY
     end
     
     -- Predict future position
@@ -125,8 +130,8 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
         local maxMovement = moveSpeed * totalDelay
         
         -- Prevent division by zero
-        if maxMovement < 1 then
-            maxMovement = 1
+        if maxMovement < MIN_MOVEMENT then
+            maxMovement = MIN_MOVEMENT
         end
         
         -- Compare movement potential vs spell width

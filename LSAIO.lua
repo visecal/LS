@@ -24,6 +24,11 @@ local SUPPORTED_CHAMPIONS = {
     "Ezreal"
 }
 
+-- Prediction constants
+local MIN_SPELL_SPEED = 50  -- Minimum spell speed to prevent division issues with very slow projectiles
+local MIN_DELAY = 0.01  -- Minimum delay to prevent division by zero
+local MIN_MOVEMENT = 1  -- Minimum movement value to prevent division by zero
+
 -- Global variables
 local currentChampion = nil
 local championModule = nil
@@ -46,6 +51,15 @@ local PREDICTION_ACCURACY = {
     VERYHIGH = 0.85,
     EXTREME = 0.95
 }
+
+-- Helper function to get prediction mode safely
+local function GetPredictionMode()
+    -- Check if menu is properly initialized
+    if not menu or not menu["prediction"] or not menu["prediction"]["mode"] then
+        return "standard"  -- Default to standard if menu not ready
+    end
+    return menu["prediction"]["mode"].index == 1 and "standard" or "advanced"
+end
 
 -- Calculate future position based on target velocity and delay
 local function CalculateFuturePosition(target, delay)
@@ -110,7 +124,7 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     
     -- Calculate travel time
     local travelTime = 0
-    if spellData.speed and spellData.speed > 50 and spellData.speed < math.huge then
+    if spellData.speed and spellData.speed > MIN_SPELL_SPEED and spellData.speed < math.huge then
         travelTime = distance / spellData.speed
     end
     
@@ -118,8 +132,8 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     local totalDelay = (spellData.delay or 0) + travelTime
     
     -- Ensure minimum delay to avoid division by zero
-    if totalDelay < 0.01 then
-        totalDelay = 0.01
+    if totalDelay < MIN_DELAY then
+        totalDelay = MIN_DELAY
     end
     
     -- Predict future position
@@ -147,8 +161,8 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
         local maxMovement = moveSpeed * totalDelay
         
         -- Prevent division by zero
-        if maxMovement < 1 then
-            maxMovement = 1
+        if maxMovement < MIN_MOVEMENT then
+            maxMovement = MIN_MOVEMENT
         end
         
         local accuracyRatio = effectiveWidth / maxMovement
@@ -378,12 +392,7 @@ function JinxModule.CastE(data, target)
 end
 
 function JinxModule.OnTick(data)
-    -- Check if menu is properly initialized
-    if not menu or not menu["prediction"] or not menu["prediction"]["mode"] then
-        return
-    end
-    
-    local predMode = menu["prediction"]["mode"].index == 1 and "standard" or "advanced"
+    local predMode = GetPredictionMode()
     
     if bit.band(Orbwalker.activeMode, OrbwalkerMode.Combo) ~= 0 then
         local target = TargetSelector.GetTarget(data.spells.W.range, DamageType.Physical, Game.localPlayer.position, false)
@@ -570,12 +579,7 @@ function EzrealModule.CastW(data, target, usePrediction)
 end
 
 function EzrealModule.OnTick(data)
-    -- Check if menu is properly initialized
-    if not menu or not menu["prediction"] or not menu["prediction"]["mode"] then
-        return
-    end
-    
-    local predMode = menu["prediction"]["mode"].index == 1 and "standard" or "advanced"
+    local predMode = GetPredictionMode()
     
     if bit.band(Orbwalker.activeMode, OrbwalkerMode.Combo) ~= 0 then
         local target = TargetSelector.GetTarget(data.spells.Q.range, DamageType.Physical, Game.localPlayer.position, false)
