@@ -2,7 +2,23 @@
 
 Welcome to the LS (LegendsEN SDK) Scripts Repository! This repository contains automation scripts for League of Legends champions, built using the LegendsEN SDK.
 
-## 📦 Available Scripts
+## 📦 Available Components
+
+### 🎯 Advanced Prediction System - **NEW!** ⭐
+**File**: `AdvancedPrediction.lua`
+**Version**: 2.0
+
+An intelligent, high-performance prediction system for skillshots with comprehensive collision detection:
+
+- **Smart Movement Prediction**: Waypoint-based path analysis for accurate targeting
+- **Advanced Collision Detection**: Wind walls, minions, monsters, pets, summoned units
+- **High Accuracy**: Multi-factor hit chance calculation with distance-based adjustments
+- **Fast Performance**: < 1ms per prediction with optimized algorithms
+- **Comprehensive Support**: Linear, circular, cone, and AOE skillshots
+
+**Documentation**:
+- 📖 [English Guide](PREDICTION_GUIDE.md)
+- 🇻🇳 [Hướng dẫn Tiếng Việt](HUONGDAN_PREDICTION.md)
 
 ### LS AIO (All-In-One) Script - **RECOMMENDED** ⭐
 **File**: `LSAIO.lua`
@@ -73,6 +89,40 @@ This notification displays for 2 seconds.
 | Ezreal | ✅ | ❌ |
 
 ## ⚡ Key Features
+
+### Advanced Prediction System (AdvancedPrediction.lua)
+
+#### 🎯 Intelligent Prediction
+- **Waypoint-Based Analysis**: Analyzes target's path waypoints for accurate trajectory prediction
+- **Iterative Refinement**: Recalculates prediction with updated travel time for maximum accuracy
+- **Dash & CC Detection**: Special handling for dashing and immobilized targets
+- **Movement Patterns**: Recognizes and adapts to target movement behavior
+
+#### 🛡️ Comprehensive Collision Detection
+- **Wind Walls**: Yasuo W, Braum E detection (~300 unit width)
+- **Minions**: Lane minions and jungle monsters (Dragon, Baron, camps)
+- **Summoned Units**: Annie's Tibbers, Yorick's ghouls, Heimerdinger's turrets
+- **Pets**: Filters significant pets while ignoring wards and traps
+- **Heroes**: Detects champion collision for skills that stop on first hit
+
+#### 📊 Multi-Factor Hit Chance
+- Movement speed and spell width analysis
+- Distance-based accuracy adjustments (reduced for long-range)
+- Total delay calculation (cast time + travel time)
+- Bounding radius modifiers for precise hitbox calculation
+
+#### ⚡ High Performance
+- < 1ms processing time per prediction
+- Optimized collision check order (wind walls → critical blockers)
+- Early exit conditions
+- Minimal redundant calculations
+
+#### 📚 Comprehensive API
+- `GetPrediction()` - Linear skillshots
+- `GetAOEPrediction()` - Multi-target AOE positioning
+- `GetCircularPrediction()` - Circular skillshots
+- `GetConePrediction()` - Cone-shaped skillshots
+- `WillBeInRange()` - Range checking with delay
 
 ### LS AIO Script
 
