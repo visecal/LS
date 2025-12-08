@@ -97,9 +97,8 @@ Khi script load, nó sẽ hiển thị:
 ## Cài đặt
 
 1. Đảm bảo bạn đã cài đặt LegendsEN SDK
-2. Sao chép cả hai file vào thư mục scripts của SDK:
-   - `LSAIO.lua` (script chính)
-   - `AdvancedPrediction.lua` (module dự đoán)
+2. Sao chép `LSAIO.lua` vào thư mục scripts của SDK
+   - Lưu ý: `AdvancedPrediction.lua` là tùy chọn (chức năng đã có sẵn trong LSAIO.lua)
 3. Load script trong game khi chơi tướng được hỗ trợ
 
 ## Sử dụng

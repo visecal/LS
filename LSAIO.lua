@@ -24,10 +24,17 @@ local SUPPORTED_CHAMPIONS = {
     "Ezreal"
 }
 
--- Prediction constants
-local MIN_SPELL_SPEED = 50  -- Minimum spell speed to prevent division issues with very slow projectiles
-local MIN_DELAY = 0.01  -- Minimum delay to prevent division by zero
-local MIN_MOVEMENT = 1  -- Minimum movement value to prevent division by zero
+-- Prediction safety constants
+-- These values prevent division by zero and unrealistic calculations
+-- MIN_SPELL_SPEED: 50 units/sec - Below this, projectiles are unrealistically slow (slower than walking speed ~300)
+--                  This prevents division by very small speeds which would create massive travel times
+-- MIN_DELAY: 0.01 seconds - Prevents instant-cast spells from having zero delay in calculations
+--            Ensures all predictions have a minimum time window for accuracy calculations
+-- MIN_MOVEMENT: 1 unit - Prevents stationary targets from having zero movement in ratio calculations
+--               Ensures we don't divide by zero when calculating accuracy ratios
+local MIN_SPELL_SPEED = 50
+local MIN_DELAY = 0.01
+local MIN_MOVEMENT = 1
 
 -- Global variables
 local currentChampion = nil
