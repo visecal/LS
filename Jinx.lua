@@ -219,7 +219,7 @@ local function CastW(target)
     if not target or not target:IsValid() then return false end
     
     local pred = W:GetPrediction(target)
-    if pred and pred.hitChance >= HitChance.High then
+    if pred and pred.hitchance >= HitChance.High then
         return W:Cast(pred.castPosition)
     end
     
@@ -233,7 +233,7 @@ local function CastE(target)
     
     -- Cast E slightly in front of target's path
     local pred = E:GetPrediction(target)
-    if pred and pred.hitChance >= HitChance.High then
+    if pred and pred.hitchance >= HitChance.High then
         return E:Cast(pred.castPosition)
     end
     
@@ -260,7 +260,7 @@ local function CastR(target)
     end
     
     local pred = R:GetPrediction(target)
-    if pred and pred.hitChance >= HitChance.High then
+    if pred and pred.hitchance >= HitChance.High then
         return R:Cast(pred.castPosition)
     end
     
@@ -290,12 +290,7 @@ local function DoCombo()
         if comboMenu["eOnCC"].value then
             -- Check if target has CC
             useE = false
-            local buffs = target.buffManager
-            if buffs then
-                -- Check for CC buffs (stun, root, snare, etc.)
-                -- This is simplified - you may need to check specific buff types
-                useE = target.isStunned or target.isRooted or target.isSnared
-            end
+            useE = target.isStunned or target.isRooted or target.isImmovable or target.isSupressed
         end
         
         if useE then
@@ -433,19 +428,19 @@ local function OnDraw()
     -- Draw W range
     if drawMenu["drawW"].value then
         local color = drawMenu["colorW"].color
-        Renderer.DrawCircle3D(myPos, W.range, color)
+        Renderer.DrawCircle3D(myPos, W.range, 64, 2, color)
     end
     
     -- Draw E range
     if drawMenu["drawE"].value then
         local color = drawMenu["colorE"].color
-        Renderer.DrawCircle3D(myPos, E.range, color)
+        Renderer.DrawCircle3D(myPos, E.range, 64, 2, color)
     end
     
     -- Draw R range (usually too large, optional)
     if drawMenu["drawR"].value then
         local color = drawMenu["colorR"].color
-        Renderer.DrawCircle3D(myPos, 3000, color)
+        Renderer.DrawCircle3D(myPos, 3000, 64, 2, color)
     end
     
     -- Draw damage on enemy healthbars
@@ -457,12 +452,9 @@ local function OnDraw()
                 
                 -- Draw damage indicator on healthbar (this requires renderer functions)
                 -- Simplified: just draw text above enemy
-                local screenPos = Renderer.WorldToScreen(enemy.position)
-                if screenPos then
-                    local damageText = string.format("Combo: %.0f", damage)
-                    local color = hpAfterCombo <= 0 and 0xFF00FF00 or 0xFFFFFF00
-                    Renderer.DrawText(screenPos.x, screenPos.y - 30, damageText, color)
-                end
+                local damageText = string.format("Combo: %.0f", damage)
+                local color = hpAfterCombo <= 0 and 0xFF00FF00 or 0xFFFFFF00
+                Renderer.DrawWorldText(damageText, enemy.position, Math.Vector2(0, -30), 12, color)
             end
         end
     end

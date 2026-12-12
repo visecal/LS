@@ -80,8 +80,9 @@ local function CalculateFuturePosition(target, delay)
     end
     
     -- Get movement direction
-    local direction = target.direction
-    local moveSpeed = target.moveSpeed
+    local direction = target:GetDirection()
+    local moveSpeed = target.charIntermediate and target.charIntermediate.moveSpeed or 325
+    if not direction or not direction:IsValid() then return currentPos end
     
     -- Calculate predicted position
     local offset = direction * (moveSpeed * delay)
@@ -97,6 +98,7 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     if not spellData then return nil end
     
     local result = {
+        hitchance = HitChance.Impossible,
         hitChance = HitChance.Impossible,
         castPosition = target.position,
         unitPosition = target.position
@@ -108,13 +110,15 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     
     -- Check if target is out of range
     if distance > spellData.range then
-        result.hitChance = HitChance.OutOfRange
+        result.hitchance = HitChance.OutOfRange
+        result.hitChance = result.hitchance
         return result
     end
     
     -- Check if target is immobile (stunned, rooted, etc.)
-    if target.isStunned or target.isRooted or target.isSnared or target.isSuppressed then
-        result.hitChance = HitChance.Immobile
+    if target.isStunned or target.isRooted or target.isImmovable or target.isSupressed then
+        result.hitchance = HitChance.Immobile
+        result.hitChance = result.hitchance
         result.castPosition = targetPos
         result.unitPosition = targetPos
         return result
@@ -122,8 +126,9 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     
     -- Check if target is dashing
     if target.isDashing then
-        result.hitChance = HitChance.Dashing
-        local dashEndPos = target.pathEndPos or targetPos
+        result.hitchance = HitChance.Dashing
+        result.hitChance = result.hitchance
+        local dashEndPos = target:GetWayPoint() or targetPos
         result.castPosition = dashEndPos
         result.unitPosition = dashEndPos
         return result
@@ -146,7 +151,8 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     -- Predict future position
     local predictedPos = CalculateFuturePosition(target, totalDelay)
     if not predictedPos then
-        result.hitChance = HitChance.Impossible
+        result.hitchance = HitChance.Impossible
+        result.hitChance = result.hitchance
         return result
     end
     
@@ -155,14 +161,15 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     
     -- Calculate hit chance based on target movement
     if not target.isMoving then
-        result.hitChance = HitChance.VeryHigh
+        result.hitchance = HitChance.VeryHigh
+        result.hitChance = result.hitchance
     else
-        local moveSpeed = target.moveSpeed
+        local moveSpeed = target.charIntermediate and target.charIntermediate.moveSpeed or 325
         local spellWidth = spellData.width or 100
         
         local effectiveWidth = spellWidth
         if spellData.boundingRadiusMod then
-            effectiveWidth = effectiveWidth + target.boundingRadius
+            effectiveWidth = effectiveWidth + (target.hitboxRadius or 65)
         end
         
         local maxMovement = moveSpeed * totalDelay
@@ -175,24 +182,26 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
         local accuracyRatio = effectiveWidth / maxMovement
         
         if accuracyRatio >= PREDICTION_ACCURACY.EXTREME then
-            result.hitChance = HitChance.VeryHigh
+            result.hitchance = HitChance.VeryHigh
         elseif accuracyRatio >= PREDICTION_ACCURACY.VERYHIGH then
-            result.hitChance = HitChance.High
+            result.hitchance = HitChance.High
         elseif accuracyRatio >= PREDICTION_ACCURACY.HIGH then
-            result.hitChance = HitChance.Medium
+            result.hitchance = HitChance.Medium
         elseif accuracyRatio >= PREDICTION_ACCURACY.MEDIUM then
-            result.hitChance = HitChance.Low
+            result.hitchance = HitChance.Low
         else
-            result.hitChance = HitChance.Low
+            result.hitchance = HitChance.Low
         end
+        result.hitChance = result.hitchance
         
         -- Reduce hit chance if target is far away
         if distance > spellData.range * 0.8 then
-            if result.hitChance == HitChance.VeryHigh then
-                result.hitChance = HitChance.High
-            elseif result.hitChance == HitChance.High then
-                result.hitChance = HitChance.Medium
+            if result.hitchance == HitChance.VeryHigh then
+                result.hitchance = HitChance.High
+            elseif result.hitchance == HitChance.High then
+                result.hitchance = HitChance.Medium
             end
+            result.hitChance = result.hitchance
         end
     end
     
@@ -213,7 +222,7 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
                         local projection = toMinion:Dot(spellDir)
                         local perpendicular = toMinion - (spellDir * projection)
                         
-                        if perpendicular:Length() < (spellData.width / 2 + minion.boundingRadius) then
+                        if perpendicular:Length() < (spellData.width / 2 + (minion.hitboxRadius or 65)) then
                             hasCollision = true
                             break
                         end
@@ -223,7 +232,8 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
         end
         
         if hasCollision then
-            result.hitChance = HitChance.Collision
+            result.hitchance = HitChance.Collision
+            result.hitChance = result.hitchance
         end
     end
     
@@ -244,7 +254,7 @@ end
 
 -- Display supported champions notification
 local function ShowSupportedChampions()
-    loadNotificationTime = Game.time
+    loadNotificationTime = Game.GetTime()
     
     local championsText = "Supported Champions:\n"
     for _, champion in ipairs(SUPPORTED_CHAMPIONS) do
@@ -296,6 +306,7 @@ function JinxModule.Initialize()
     comboMenu:AddCheckBox("useR", "Use R", true)
     comboMenu:AddSlider("rMinRange", "R Min Range", 1000, 500, 3000, 100)
     comboMenu:AddSlider("rMaxRange", "R Max Range", 4000, 2000, 8000, 100)
+    comboMenu:AddCheckBox("rKillable", "R Only if Killable", true)
     
     local harassMenu = jinxData.menu:AddMenu("harass", "Harass")
     harassMenu:AddCheckBox("useW", "Use W", true)
@@ -379,7 +390,7 @@ function JinxModule.CastW(data, target, usePrediction)
         pred = data.spells.W:GetPrediction(target)
     end
     
-    if pred and pred.hitChance >= HitChance.High then
+    if pred and pred.hitchance >= HitChance.High then
         return data.spells.W:Cast(pred.castPosition)
     end
     
@@ -391,10 +402,31 @@ function JinxModule.CastE(data, target)
     if not target or not target:IsValid() then return false end
     
     local pred = data.spells.E:GetPrediction(target)
-    if pred and pred.hitChance >= HitChance.High then
+    if pred and pred.hitchance >= HitChance.High then
         return data.spells.E:Cast(pred.castPosition)
     end
     
+    return false
+end
+
+function JinxModule.CastR(data, target)
+    if not data.spells.R:Ready() then return false end
+    if not target or not target:IsValid() then return false end
+
+    local distance = Game.localPlayer.position:Distance(target.position)
+    local minRange = data.menu["combo"]["rMinRange"].value
+    local maxRange = data.menu["combo"]["rMaxRange"].value
+    if distance < minRange or distance > maxRange then return false end
+
+    local damage = data.spells.R:GetDamage(target, 0)
+    if data.menu["combo"]["rKillable"].value and damage <= target.totalHealth then
+        return false
+    end
+
+    local pred = data.spells.R:GetPrediction(target)
+    if pred and pred.hitchance >= HitChance.High then
+        return data.spells.R:Cast(pred.castPosition)
+    end
     return false
 end
 
@@ -404,6 +436,10 @@ function JinxModule.OnTick(data)
     if bit.band(Orbwalker.activeMode, OrbwalkerMode.Combo) ~= 0 then
         local target = TargetSelector.GetTarget(data.spells.W.range, DamageType.Physical, Game.localPlayer.position, false)
         if target and target:IsValid() then
+            if data.menu["combo"]["useR"].value then
+                JinxModule.CastR(data, target)
+            end
+
             if data.menu["combo"]["useW"].value then
                 JinxModule.CastW(data, target, predMode)
             end
@@ -434,11 +470,11 @@ function JinxModule.OnDraw(data)
     local myPos = Game.localPlayer.position
     
     if data.menu["draw"]["drawW"].value then
-        Renderer.DrawCircle3D(myPos, data.spells.W.range, 0xFF00FF00)
+        Renderer.DrawCircle3D(myPos, data.spells.W.range, 64, 2, 0xFF00FF00)
     end
     
     if data.menu["draw"]["drawE"].value then
-        Renderer.DrawCircle3D(myPos, data.spells.E.range, 0xFFFF0000)
+        Renderer.DrawCircle3D(myPos, data.spells.E.range, 64, 2, 0xFFFF0000)
     end
 end
 
@@ -551,7 +587,7 @@ function EzrealModule.CastQ(data, target, usePrediction)
         pred = data.spells.Q:GetPrediction(target)
     end
     
-    if pred and pred.hitChance >= HitChance.High then
+    if pred and pred.hitchance >= HitChance.High then
         return data.spells.Q:Cast(pred.castPosition)
     end
     
@@ -578,10 +614,52 @@ function EzrealModule.CastW(data, target, usePrediction)
         pred = data.spells.W:GetPrediction(target)
     end
     
-    if pred and pred.hitChance >= HitChance.High then
+    if pred and pred.hitchance >= HitChance.High then
         return data.spells.W:Cast(pred.castPosition)
     end
     
+    return false
+end
+
+function EzrealModule.CastE(data, target)
+    if not data.spells.E:Ready() then return false end
+    if not target or not target:IsValid() then return false end
+
+    local cursorPos = Game.GetCursorWorldPosition()
+    local distance = Game.localPlayer.position:Distance(cursorPos)
+    if distance > data.spells.E.range then
+        cursorPos = Game.localPlayer.position:Extended(target.position, data.spells.E.range)
+    end
+    return data.spells.E:Cast(cursorPos)
+end
+
+function EzrealModule.CastR(data, target, usePrediction)
+    if not data.spells.R:Ready() then return false end
+    if not target or not target:IsValid() then return false end
+
+    local distance = Game.localPlayer.position:Distance(target.position)
+    local minRange = data.menu["combo"]["rMinRange"].value
+    if distance < minRange then return false end
+
+    local pred
+    if usePrediction == "advanced" then
+        local spellData = {
+            range = 25000,
+            width = 160,
+            speed = 2000,
+            delay = 1.0,
+            collision = false,
+            collisionFlags = CollisionFlag.CollidesWithNothing,
+            boundingRadiusMod = true
+        }
+        pred = AdvancedPrediction.GetPrediction(Game.localPlayer, target, spellData)
+    else
+        pred = data.spells.R:GetPrediction(target)
+    end
+
+    if pred and pred.hitchance >= HitChance.Medium then
+        return data.spells.R:Cast(pred.castPosition)
+    end
     return false
 end
 
@@ -591,12 +669,20 @@ function EzrealModule.OnTick(data)
     if bit.band(Orbwalker.activeMode, OrbwalkerMode.Combo) ~= 0 then
         local target = TargetSelector.GetTarget(data.spells.Q.range, DamageType.Physical, Game.localPlayer.position, false)
         if target and target:IsValid() then
+            if data.menu["combo"]["useR"].value then
+                EzrealModule.CastR(data, target, predMode)
+            end
+
             if data.menu["combo"]["useQ"].value then
                 EzrealModule.CastQ(data, target, predMode)
             end
             
             if data.menu["combo"]["useW"].value then
                 EzrealModule.CastW(data, target, predMode)
+            end
+
+            if data.menu["combo"]["useE"].value then
+                EzrealModule.CastE(data, target)
             end
         end
     elseif bit.band(Orbwalker.activeMode, OrbwalkerMode.Harass) ~= 0 then
@@ -622,11 +708,11 @@ function EzrealModule.OnDraw(data)
     local myPos = Game.localPlayer.position
     
     if data.menu["draw"]["drawQ"].value then
-        Renderer.DrawCircle3D(myPos, data.spells.Q.range, 0xFF00FFFF)
+        Renderer.DrawCircle3D(myPos, data.spells.Q.range, 64, 2, 0xFF00FFFF)
     end
     
     if data.menu["draw"]["drawW"].value then
-        Renderer.DrawCircle3D(myPos, data.spells.W.range, 0xFFFFFF00)
+        Renderer.DrawCircle3D(myPos, data.spells.W.range, 64, 2, 0xFFFFFF00)
     end
 end
 
@@ -667,27 +753,6 @@ end
 
 -- Main OnDraw callback
 local function OnDraw()
-    -- Draw load notification
-    if Game.time - loadNotificationTime < loadNotificationDuration then
-        local screenWidth = Renderer.GetScreenSize().x
-        local screenHeight = Renderer.GetScreenSize().y
-        
-        local text = "LS AIO Script Loaded!"
-        local subText = "Champion: " .. currentChampion
-        local supportedText = "Supported: " .. table.concat(SUPPORTED_CHAMPIONS, ", ")
-        
-        local textX = screenWidth / 2 - 100
-        local textY = screenHeight / 2 - 50
-        
-        -- Draw background
-        Renderer.DrawFilledRect(textX - 10, textY - 10, 250, 80, 0xAA000000)
-        
-        -- Draw text
-        Renderer.DrawText(textX, textY, text, 0xFF00FF00)
-        Renderer.DrawText(textX, textY + 20, subText, 0xFFFFFFFF)
-        Renderer.DrawText(textX, textY + 40, supportedText, 0xFFFFFF00)
-    end
-    
     -- Draw champion-specific elements
     if championModule then
         if currentChampion == "Jinx" then

@@ -19,7 +19,7 @@ local function ExampleComboLogic()
     -- Example 1: Cast W skillshot with prediction
     if W:Ready() then
         local prediction = W:GetPrediction(target)
-        if prediction and prediction.hitChance >= HitChance.High then
+        if prediction and prediction.hitchance >= HitChance.High then
             W:Cast(prediction.castPosition)
         end
     end
@@ -39,7 +39,7 @@ local function ExampleComboLogic()
     -- Example 3: Cast E on target path
     if E:Ready() then
         local prediction = E:GetPrediction(target)
-        if prediction and prediction.hitChance >= HitChance.High then
+        if prediction and prediction.hitchance >= HitChance.High then
             E:Cast(prediction.castPosition)
         end
     end
@@ -49,7 +49,7 @@ local function ExampleComboLogic()
         local rDamage = GetRDamage(target)
         if rDamage > target.totalHealth then
             local prediction = R:GetPrediction(target)
-            if prediction and prediction.hitChance >= HitChance.High then
+            if prediction and prediction.hitchance >= HitChance.High then
                 R:Cast(prediction.castPosition)
             end
         end
