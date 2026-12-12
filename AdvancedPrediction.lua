@@ -62,7 +62,7 @@ local function CalculateFuturePositionWithWaypoints(target, delay)
     
     local moveSpeed = target.charIntermediate.moveSpeed
     if not moveSpeed or moveSpeed <= 0 then
-        moveSpeed = target.moveSpeed or 325  -- Default move speed
+        moveSpeed = 325  -- SDK move speed fallback
     end
     
     local distanceToTravel = moveSpeed * delay
@@ -127,7 +127,7 @@ local function CalculateFuturePosition(target, delay)
     
     local moveSpeed = target.charIntermediate.moveSpeed
     if not moveSpeed or moveSpeed <= 0 then
-        moveSpeed = target.moveSpeed or 325
+        moveSpeed = 325
     end
     
     -- Calculate predicted position
@@ -218,7 +218,7 @@ local function CheckObjectCollision(sourcePos, targetPos, spellWidth, obj)
     local distToPath = perpendicular:Length()
     
     -- Get object bounding radius
-    local objRadius = obj.boundingRadius or obj.hitboxRadius or 65
+    local objRadius = obj.hitboxRadius or 65
     
     if distToPath < (spellWidth / 2 + objRadius) then
         return true
@@ -298,6 +298,7 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     if not spellData then return nil end
     
     local result = {
+        hitchance = HitChance.Impossible,
         hitChance = HitChance.Impossible,
         castPosition = target.position,
         unitPosition = target.position
@@ -309,13 +310,15 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     
     -- Check if target is out of range
     if distance > spellData.range then
-        result.hitChance = HitChance.OutOfRange
+        result.hitchance = HitChance.OutOfRange
+        result.hitChance = result.hitchance
         return result
     end
     
     -- Check if target is immobile (stunned, rooted, etc.)
-    if target.isStunned or target.isRooted or target.isSnared or target.isSuppressed then
-        result.hitChance = HitChance.Immobile
+    if target.isStunned or target.isRooted or target.isImmovable or target.isSupressed then
+        result.hitchance = HitChance.Immobile
+        result.hitChance = result.hitchance
         result.castPosition = targetPos
         result.unitPosition = targetPos
         return result
@@ -324,8 +327,9 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     -- Check if target is dashing
     if target.isDashing then
         -- For dashing targets, predict end position
-        result.hitChance = HitChance.Dashing
-        local dashEndPos = target.pathEndPos or targetPos
+        result.hitchance = HitChance.Dashing
+        result.hitChance = result.hitchance
+        local dashEndPos = target:GetWayPoint() or targetPos
         result.castPosition = dashEndPos
         result.unitPosition = dashEndPos
         return result
@@ -348,7 +352,8 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     -- Predict future position using waypoint-based prediction for better accuracy
     local predictedPos = CalculateFuturePositionWithWaypoints(target, totalDelay)
     if not predictedPos then
-        result.hitChance = HitChance.Impossible
+        result.hitchance = HitChance.Impossible
+        result.hitChance = result.hitchance
         return result
     end
     
@@ -363,7 +368,8 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
             -- Predict again with corrected delay
             predictedPos = CalculateFuturePositionWithWaypoints(target, totalDelay)
             if not predictedPos then
-                result.hitChance = HitChance.Impossible
+                result.hitchance = HitChance.Impossible
+                result.hitChance = result.hitchance
                 return result
             end
         end
@@ -375,16 +381,17 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
     -- Calculate hit chance based on target movement
     if not target.isMoving then
         -- Target is standing still
-        result.hitChance = HitChance.VeryHigh
+        result.hitchance = HitChance.VeryHigh
+        result.hitChance = result.hitchance
     else
         -- Target is moving - calculate hit chance based on various factors
-        local moveSpeed = target.moveSpeed
+        local moveSpeed = target.charIntermediate and target.charIntermediate.moveSpeed or 325
         local spellWidth = spellData.width or 100
         
         -- Calculate effective width considering target bounding radius
         local effectiveWidth = spellWidth
         if spellData.boundingRadiusMod then
-            effectiveWidth = effectiveWidth + target.boundingRadius
+            effectiveWidth = effectiveWidth + (target.hitboxRadius or 65)
         end
         
         -- Calculate how much the target can move during the delay
@@ -400,31 +407,34 @@ function AdvancedPrediction.GetPrediction(source, target, spellData)
         
         -- Determine hit chance
         if accuracyRatio >= PREDICTION_ACCURACY.EXTREME then
-            result.hitChance = HitChance.VeryHigh
+            result.hitchance = HitChance.VeryHigh
         elseif accuracyRatio >= PREDICTION_ACCURACY.VERYHIGH then
-            result.hitChance = HitChance.High
+            result.hitchance = HitChance.High
         elseif accuracyRatio >= PREDICTION_ACCURACY.HIGH then
-            result.hitChance = HitChance.Medium
+            result.hitchance = HitChance.Medium
         elseif accuracyRatio >= PREDICTION_ACCURACY.MEDIUM then
-            result.hitChance = HitChance.Low
+            result.hitchance = HitChance.Low
         else
-            result.hitChance = HitChance.Low
+            result.hitchance = HitChance.Low
         end
+        result.hitChance = result.hitchance
         
         -- Reduce hit chance if target is far away
         if distance > spellData.range * 0.8 then
             -- Reduce hit chance for long-range shots
-            if result.hitChance == HitChance.VeryHigh then
-                result.hitChance = HitChance.High
-            elseif result.hitChance == HitChance.High then
-                result.hitChance = HitChance.Medium
+            if result.hitchance == HitChance.VeryHigh then
+                result.hitchance = HitChance.High
+            elseif result.hitchance == HitChance.High then
+                result.hitchance = HitChance.Medium
             end
+            result.hitChance = result.hitchance
         end
     end
     
     -- Check for collision using enhanced collision detection
     if CheckCollision(sourcePos, predictedPos, target, spellData) then
-        result.hitChance = HitChance.Collision
+        result.hitchance = HitChance.Collision
+        result.hitChance = result.hitchance
     end
     
     return result
@@ -443,7 +453,7 @@ function AdvancedPrediction.GetAOEPrediction(source, targets, spellData)
     for _, target in ipairs(targets) do
         if target and target:IsValid() then
             local pred = AdvancedPrediction.GetPrediction(source, target, spellData)
-            if pred and pred.hitChance >= HitChance.Medium then
+            if pred and pred.hitchance >= HitChance.Medium then
                 local hits = 0
                 local centerPos = pred.castPosition
                 
@@ -481,10 +491,12 @@ function AdvancedPrediction.GetCircularPrediction(source, target, spellData)
     local pred = AdvancedPrediction.GetPrediction(source, target, spellData)
     
     -- Circular skillshots generally have better hit chance due to larger area
-    if pred and pred.hitChance == HitChance.Medium then
-        pred.hitChance = HitChance.High
-    elseif pred and pred.hitChance == HitChance.Low then
-        pred.hitChance = HitChance.Medium
+    if pred and pred.hitchance == HitChance.Medium then
+        pred.hitchance = HitChance.High
+        pred.hitChance = pred.hitchance
+    elseif pred and pred.hitchance == HitChance.Low then
+        pred.hitchance = HitChance.Medium
+        pred.hitChance = pred.hitchance
     end
     
     return pred
@@ -505,8 +517,9 @@ function AdvancedPrediction.GetConePrediction(source, target, spellData)
     
     if coneAngle > 60 then
         -- Wide cone - easier to hit
-        if pred and pred.hitChance == HitChance.Medium then
-            pred.hitChance = HitChance.High
+        if pred and pred.hitchance == HitChance.Medium then
+            pred.hitchance = HitChance.High
+            pred.hitChance = pred.hitchance
         end
     end
     
@@ -530,7 +543,7 @@ function AdvancedPrediction.GetImmobileDuration(target)
     if not target or not target:IsValid() then return 0 end
     
     -- Check for hard CC
-    if target.isStunned or target.isRooted or target.isSnared or target.isSuppressed then
+    if target.isStunned or target.isRooted or target.isImmovable or target.isSupressed then
         -- This would need buff duration checking
         -- For now, return a conservative estimate
         return 0.5
